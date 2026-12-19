@@ -21,6 +21,7 @@ class Groups:
     """Class dedicated to all "groups" related endpoints"""
 
     api: str
+    version: str
     session: "requests.Session"
     user: "User"
 
@@ -76,16 +77,22 @@ class Groups:
     def create_group(self, name: str) -> None:
         """Create a group
 
+        The name is sent as a header in API v1 and a query parameter in API v2.
+
         API Endpoint: POST /groups
 
         :param name: the name of the group
         :type name: str
         :raises FossologyApiError: if the REST call failed
         """
-        headers = {"name": f"{name}"}
-        response = self.session.post(f"{self.api}/groups", headers=headers)
+        if self.version == "v2":
+            response = self.session.post(f"{self.api}/groups", params={"name": name})
+            expected_status = 201
+        else:
+            response = self.session.post(f"{self.api}/groups", headers={"name": f"{name}"})
+            expected_status = 200
 
-        if response.status_code == 200:
+        if response.status_code == expected_status:
             logger.info(f"Group '{name}' has been added")
         else:
             description = f"Group {name} already exists, failed to create group or no group name provided"
