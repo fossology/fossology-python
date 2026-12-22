@@ -5,11 +5,13 @@ import secrets
 from unittest.mock import Mock, call
 
 import pytest
+import requests
 import responses
 
 import fossology
 from fossology.enums import MemberPerm
 from fossology.exceptions import FossologyApiError
+from fossology.groups import Groups
 from fossology.obj import Group, User
 
 
@@ -32,6 +34,54 @@ def verify_user_group_membership(
 
 
 # Test functions
+@pytest.fixture(params=["v1", "v2"])
+def group_client(request: pytest.FixtureRequest, foss_server: str):
+    client = Groups()
+    client.api = f"{foss_server}/api/{request.param}"
+    client.version = request.param
+    with requests.Session() as session:
+        client.session = session
+        yield client
+
+
+@responses.activate
+@pytest.mark.parametrize("name", ["ExampleGroup", "Research & QA + 2027"])
+def test_create_group_request(group_client: Groups, name: str):
+    if group_client.version == "v2":
+        status = 201
+        match = [responses.matchers.query_param_matcher({"name": name})]
+    else:
+        status = 200
+        match = [
+            responses.matchers.header_matcher({"name": name}),
+            responses.matchers.query_param_matcher({}),
+        ]
+    responses.add(
+        responses.POST, f"{group_client.api}/groups", status=status, match=match
+    )
+
+    group_client.create_group(name)
+
+    assert len(responses.calls) == 1
+    if group_client.version == "v2":
+        assert "name" not in responses.calls[0].request.headers
+
+
+@responses.activate
+@pytest.mark.parametrize("status", [400, 500])
+def test_create_group_http_error(group_client: Groups, status: int):
+    name = "ExampleGroup"
+    responses.add(responses.POST, f"{group_client.api}/groups", status=status)
+
+    with pytest.raises(FossologyApiError) as excinfo:
+        group_client.create_group(name)
+
+    assert (
+        f"Group {name} already exists, failed to create group or no group name provided"
+        in str(excinfo.value)
+    )
+
+
 @responses.activate
 def test_list_groups_error(foss_server: str, foss: fossology.Fossology):
     responses.add(responses.GET, f"{foss_server}/api/v1/groups", status=500)
@@ -114,21 +164,29 @@ def test_add_group_member_error(foss_server: str, foss: fossology.Fossology):
     )
 
 
-def test_create_group(foss: fossology.Fossology):
+@pytest.mark.parametrize("client_fixture", ["foss", "foss_v2"])
+def test_create_group(
+    foss: fossology.Fossology, request: pytest.FixtureRequest, client_fixture: str
+):
+    client = request.getfixturevalue(client_fixture)
     name = secrets.token_urlsafe(8)
-    foss.create_group(name)
-    group = get_group(foss, name)
-    assert group
+    try:
+        client.create_group(name)
+        group = get_group(foss, name)
+        assert group
 
-    # Recreate group to test API response 400
-    with pytest.raises(FossologyApiError) as excinfo:
-        foss.create_group(name)
-    assert (
-        f"Group {name} already exists, failed to create group or no group name provided"
-        in str(excinfo.value)
-    )
-    # Cleanup
-    foss.delete_group(group.id)
+        # Recreate group to test API response 400
+        with pytest.raises(FossologyApiError) as excinfo:
+            client.create_group(name)
+        assert (
+            f"Group {name} already exists, failed to create group or no group name provided"
+            in str(excinfo.value)
+        )
+    finally:
+        # Use v1 for cleanup; v2 group deletion is a separate endpoint change.
+        group = get_group(foss, name)
+        if group is not None:
+            foss.delete_group(group.id)
 
 
 def test_list_deletable_groups(foss_server: str, foss: fossology.Fossology):
