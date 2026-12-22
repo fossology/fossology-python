@@ -2,6 +2,21 @@
 
 <!-- version list -->
 
+## v4.0.3 (2026-12-22)
+
+### Bug Fixes
+
+- **groups**: Support API v2 group creation
+  ([#213](https://github.com/fossology/fossology-python/pull/213),
+  [`8b5430f`](https://github.com/fossology/fossology-python/commit/8b5430f4329e67c65e851605497528806ed482fb))
+
+### Chores
+
+- **deps**: Bump urllib3 from 2.7.0 to 2.8.0
+  ([#214](https://github.com/fossology/fossology-python/pull/214),
+  [`9b66004`](https://github.com/fossology/fossology-python/commit/9b6600433c3a78ac0f24e370ad57fd8ebaae442d))
+
+
 ## v4.0.2 (2026-10-30)
 
 ### Bug Fixes
