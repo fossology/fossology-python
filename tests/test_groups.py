@@ -255,6 +255,7 @@ def test_change_group_member_permission_not_found(
     assert "User 42 or group 42 not found." in str(excinfo.value)
 
 
+
 @responses.activate
 def test_change_group_member_permission_server_error(
     foss_server: str, foss: fossology.Fossology
@@ -300,3 +301,55 @@ def test_change_group_member_permission(
 
     # Cleanup
     foss.delete_group(group.id)
+
+
+
+def test_list_groups_v2(foss_server: str):
+    foss = fossology.Fossology.__new__(fossology.Fossology)
+    foss.api = f"{foss_server}/api/v2"
+
+    response = Mock()
+    response.status_code = 200
+    response.json.return_value = [{"id": 7, "name": "test_group"}]
+
+    foss.session = Mock()
+    foss.session.get.return_value = response
+
+    groups = foss.list_groups()
+
+    assert len(groups) == 1
+    assert groups[0].id == 7
+    assert groups[0].name == "test_group"
+
+    foss.session.get.assert_called_once_with(f"{foss_server}/api/v2/groups")
+
+
+
+def test_list_group_members_v2(foss_server: str):
+    foss = fossology.Fossology.__new__(fossology.Fossology)
+    foss.api = f"{foss_server}/api/v2"
+
+    response = Mock()
+    response.status_code = 200
+    response.json.return_value = [
+        {
+            "user": {
+                "id": 10,
+                "name": "test_user",
+                "description": "Test user",
+            },
+            "group_perm": MemberPerm.USER.value,
+        }
+    ]
+
+    foss.session = Mock()
+    foss.session.get.return_value = response
+
+    members = foss.list_group_members(7)
+
+    assert len(members) == 1
+    assert members[0].user.id == 10
+    assert members[0].user.name == "test_user"
+    assert members[0].group_perm == MemberPerm.USER.value
+
+    foss.session.get.assert_called_once_with(f"{foss_server}/api/v2/groups/7/members")
