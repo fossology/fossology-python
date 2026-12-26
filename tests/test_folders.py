@@ -5,11 +5,92 @@ import secrets
 import time
 
 import pytest
+import requests
 import responses
 
 from fossology import Fossology
 from fossology.exceptions import AuthorizationError, FossologyApiError
+from fossology.folders import Folders
 from fossology.obj import Folder
+
+
+@pytest.fixture(params=["v1", "v2"])
+def folder_client(request: pytest.FixtureRequest, foss_server: str):
+    client = Folders()
+    client.api = f"{foss_server}/api/{request.param}"
+    client.version = request.param
+    client.folders = []
+    with requests.Session() as session:
+        client.session = session
+        yield client
+
+
+def verify_folder_options(client: Folders, options: dict):
+    """Options are sent as headers in API v1 and as query parameters in API v2"""
+    request = responses.calls[0].request
+    if client.version == "v2":
+        assert request.params == options
+        assert not set(options) & set(request.headers)
+    else:
+        assert request.params == {}
+        assert options.items() <= dict(request.headers).items()
+
+
+@responses.activate
+def test_create_folder_request(folder_client: Folders):
+    parent = Folder(1, "Root", "", None)
+    folder = {"id": 5, "name": "Research & QA", "description": "R+D", "parent": 1}
+    responses.add(
+        responses.POST,
+        f"{folder_client.api}/folders",
+        status=201,
+        json={"message": folder["id"]},
+    )
+    responses.add(responses.GET, f"{folder_client.api}/folders/5", json=folder)
+
+    created = folder_client.create_folder(
+        parent, folder["name"], folder["description"], group="fossy"
+    )
+
+    assert created.id == folder["id"]
+    verify_folder_options(
+        folder_client,
+        {
+            "parentFolder": "1",
+            "folderName": "Research & QA",
+            "folderDescription": "R+D",
+            "groupName": "fossy",
+        },
+    )
+
+
+@responses.activate
+def test_update_folder_request(folder_client: Folders):
+    folder = {"id": 5, "name": "New name", "description": "New desc", "parent": 1}
+    responses.add(responses.PATCH, f"{folder_client.api}/folders/5", status=200)
+    responses.add(responses.GET, f"{folder_client.api}/folders/5", json=folder)
+
+    folder_client.update_folder(
+        Folder(5, "Old name", "", 1), name="New name", description="New desc"
+    )
+
+    verify_folder_options(
+        folder_client, {"name": "New name", "description": "New desc"}
+    )
+
+
+@responses.activate
+@pytest.mark.parametrize("action", ["copy", "move"])
+def test_put_folder_request(folder_client: Folders, action: str):
+    folder = {"id": 5, "name": "Folder", "description": "", "parent": 2}
+    responses.add(responses.PUT, f"{folder_client.api}/folders/5", status=202)
+    responses.add(responses.GET, f"{folder_client.api}/folders", json=[folder])
+
+    getattr(folder_client, f"{action}_folder")(
+        Folder(5, "Folder", "", 1), Folder(2, "Parent", "", 1)
+    )
+
+    verify_folder_options(folder_client, {"parent": "2", "action": action})
 
 
 @responses.activate
@@ -120,6 +201,27 @@ def test_update_folder(foss: Fossology):
 
     # Cleanup
     foss.delete_folder(update_folder)
+
+
+def test_create_update_and_move_folder_v2(foss_v2: Fossology):
+    parent = foss_v2.create_folder(
+        foss_v2.rootFolder, "FossPythonParentV2", "Parent folder"
+    )
+    try:
+        folder = foss_v2.create_folder(
+            foss_v2.rootFolder, "FossPythonFolderV2", "Created via API v2"
+        )
+        folder = foss_v2.update_folder(
+            folder, name="NewFolderNameV2", description="Updated via API v2"
+        )
+        assert folder.name == "NewFolderNameV2"
+        assert folder.description == "Updated via API v2"
+
+        folder = foss_v2.move_folder(folder, parent)
+        assert folder.parent == parent.id
+    finally:
+        # Cleanup
+        foss_v2.delete_folder(parent)
 
 
 @responses.activate
