@@ -24,6 +24,7 @@ class Report:
     """Class dedicated to all "report" related endpoints"""
 
     api: str
+    version: str
     session: "requests.Session"
 
     @retry(retry=retry_if_exception_type(TryAgain), stop=stop_after_attempt(3))
@@ -34,6 +35,9 @@ class Report:
         group: str | None = None,
     ):
         """Generate a report for a given upload
+
+        Parameters ``uploadId``, ``reportFormat``, and ``groupName`` are sent as
+        headers in API v1 and as query parameters in API v2.
 
         API Endpoint: GET /report
 
@@ -48,15 +52,17 @@ class Report:
         :raises FossologyApiError: if the REST call failed
         :raises AuthorizationError: if the REST call is not authorized
         """
-        headers = {"uploadId": str(upload.id)}
-        if report_format:
-            headers["reportFormat"] = report_format.value
-        else:
-            headers["reportFormat"] = "readmeoss"
+        report_params = {
+            "uploadId": str(upload.id),
+            "reportFormat": report_format.value if report_format else "readmeoss",
+        }
         if group:
-            headers["groupName"] = group
+            report_params["groupName"] = group
 
-        response = self.session.get(f"{self.api}/report", headers=headers)
+        if self.version == "v2":
+            response = self.session.get(f"{self.api}/report", params=report_params)
+        else:
+            response = self.session.get(f"{self.api}/report", headers=report_params)
 
         if response.status_code == 201:
             message = None
@@ -103,6 +109,7 @@ class Report:
 
         Uploads the report file and schedules a ``reportImport`` job that
         merges the report's license decisions into the upload.
+        ``groupName`` is sent as a header in API v1 and as a query parameter in API v2.
 
         API Endpoint: POST /report/import
 
@@ -138,9 +145,12 @@ class Report:
             "reportFormat": report_format,
             "addConcludedAsDecisions": str(add_concluded_as_decisions).lower(),
         }
-        headers = {}
+        headers: dict[str, str] = {}
         if group:
-            headers["groupName"] = group
+            if self.version == "v2":
+                params["groupName"] = group
+            else:
+                headers["groupName"] = group
 
         with open(report_file, "rb") as fp:
             response = self.session.post(
@@ -168,6 +178,8 @@ class Report:
         self, report_id: int, group: str | None = None, wait_time: int = 0
     ) -> Tuple[bytes, str]:
         """Download a report
+
+        ``groupName`` is sent as a header in API v1 and as a query parameter in API v2.
 
         API Endpoint: GET /report/{id}
 
@@ -203,11 +215,17 @@ class Report:
         :raises AuthorizationError: if the REST call is not authorized
         :raises TryAgain: if the report generation times out after 10 retries
         """
-        headers = dict()
+        headers: dict[str, str] = {}
+        params: dict[str, str] = {}
         if group:
-            headers["groupName"] = group
+            if self.version == "v2":
+                params["groupName"] = group
+            else:
+                headers["groupName"] = group
 
-        response = self.session.get(f"{self.api}/report/{report_id}", headers=headers)
+        response = self.session.get(
+            f"{self.api}/report/{report_id}", headers=headers, params=params
+        )
 
         if response.status_code == 200:
             content = response.headers["Content-Disposition"]
