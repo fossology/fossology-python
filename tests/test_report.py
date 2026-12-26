@@ -7,35 +7,230 @@ import secrets
 from pathlib import Path
 
 import pytest
+import requests
 import responses
 
 from fossology import Fossology
 from fossology.enums import ReportFormat
 from fossology.exceptions import AuthorizationError, FossologyApiError
 from fossology.obj import Upload
+from fossology.report import Report
 
 
-def test_report_nogroup(foss: Fossology, upload: Upload):
+@pytest.fixture(params=["v1", "v2"])
+def report_client(request: pytest.FixtureRequest, foss_server: str):
+    client = Report()
+    client.api = f"{foss_server}/api/{request.param}"
+    client.version = request.param
+    with requests.Session() as session:
+        client.session = session
+        yield client
+
+
+@pytest.fixture()
+def sample_upload(fake_hash: dict) -> Upload:
+    return Upload(
+        folderid=1,
+        foldername="Software Repository",
+        id=7,
+        description="Sample upload",
+        uploadname="sample.tar.gz",
+        uploaddate="2026-12-27",
+        hash=fake_hash,
+    )
+
+
+@responses.activate
+@pytest.mark.parametrize(
+    ("report_format", "expected_format"),
+    [(None, "readmeoss"), (ReportFormat.SPDX3JSON, "spdx3json")],
+)
+@pytest.mark.parametrize("group", [None, "Research & QA"])
+def test_generate_report_request(
+    report_client: Report,
+    sample_upload: Upload,
+    report_format: ReportFormat | None,
+    expected_format: str,
+    group: str | None,
+):
+    expected_params = {
+        "uploadId": str(sample_upload.id),
+        "reportFormat": expected_format,
+    }
+    if group:
+        expected_params["groupName"] = group
+
+    if report_client.version == "v2":
+        match = [responses.matchers.query_param_matcher(expected_params)]
+    else:
+        match = [
+            responses.matchers.header_matcher(expected_params),
+            responses.matchers.query_param_matcher({}),
+        ]
+    responses.add(
+        responses.GET,
+        f"{report_client.api}/report",
+        status=201,
+        json={"code": 201, "message": f"{report_client.api}/report/42"},
+        match=match,
+    )
+
+    report_id = report_client.generate_report(
+        sample_upload, report_format=report_format, group=group
+    )
+
+    assert report_id == 42
+    assert len(responses.calls) == 1
+    if report_client.version == "v2":
+        for header_name in ("uploadId", "reportFormat", "groupName"):
+            assert header_name not in responses.calls[0].request.headers
+
+
+@responses.activate
+@pytest.mark.parametrize("group", [None, "Research & QA"])
+def test_import_report_request(
+    report_client: Report,
+    sample_upload: Upload,
+    tmp_path: Path,
+    group: str | None,
+):
+    expected_params = {
+        "upload": str(sample_upload.id),
+        "reportFormat": "spdxrdf",
+        "addConcludedAsDecisions": "false",
+    }
+    match = []
+    if report_client.version == "v2":
+        if group:
+            expected_params["groupName"] = group
+        match.append(responses.matchers.query_param_matcher(expected_params))
+    else:
+        match.append(responses.matchers.query_param_matcher(expected_params))
+        if group:
+            match.append(responses.matchers.header_matcher({"groupName": group}))
+
+    responses.add(
+        responses.POST,
+        f"{report_client.api}/report/import",
+        status=201,
+        json={"code": 201, "message": "99"},
+        match=match,
+    )
+
+    report_file = tmp_path / "dummy.rdf"
+    report_file.write_bytes(b"<rdf></rdf>")
+    job_id = report_client.import_report(
+        sample_upload, str(report_file), group=group
+    )
+
+    assert job_id == 99
+    assert len(responses.calls) == 1
+    if report_client.version == "v2":
+        assert "groupName" not in responses.calls[0].request.headers
+
+
+@responses.activate
+@pytest.mark.parametrize("group", [None, "Research & QA"])
+def test_download_report_request(report_client: Report, group: str | None):
+    report_id = 42
+    if report_client.version == "v2":
+        expected_params = {"groupName": group} if group else {}
+        match = [responses.matchers.query_param_matcher(expected_params)]
+    else:
+        match = [responses.matchers.query_param_matcher({})]
+        if group:
+            match.append(responses.matchers.header_matcher({"groupName": group}))
+
+    responses.add(
+        responses.GET,
+        f"{report_client.api}/report/{report_id}",
+        status=200,
+        body=b"report-bytes",
+        headers={"Content-Disposition": 'attachment; filename="report.json"'},
+        match=match,
+    )
+
+    content, name = report_client.download_report(report_id, group=group)
+
+    assert content == b"report-bytes"
+    assert name == "report.json"
+    assert len(responses.calls) == 1
+    if report_client.version == "v2":
+        assert "groupName" not in responses.calls[0].request.headers
+
+
+@responses.activate
+@pytest.mark.parametrize(
+    ("status", "exc_cls"),
+    [(403, AuthorizationError), (500, FossologyApiError)],
+)
+def test_report_client_http_errors(
+    report_client: Report,
+    sample_upload: Upload,
+    tmp_path: Path,
+    status: int,
+    exc_cls: type[Exception],
+):
+    responses.add(responses.GET, f"{report_client.api}/report", status=status)
+    responses.add(responses.GET, f"{report_client.api}/report/42", status=status)
+    responses.add(responses.POST, f"{report_client.api}/report/import", status=status)
+
+    with pytest.raises(exc_cls):
+        report_client.generate_report(sample_upload)
+    with pytest.raises(exc_cls):
+        report_client.download_report(42)
+
+    report_file = tmp_path / "dummy.rdf"
+    report_file.write_bytes(b"<rdf></rdf>")
+    with pytest.raises(exc_cls):
+        report_client.import_report(sample_upload, str(report_file))
+
+
+@pytest.mark.parametrize(
+    ("client_fixture", "upload_fixture"),
+    [("foss", "upload"), ("foss_v2", "upload_v2")],
+)
+def test_report_nogroup(
+    request: pytest.FixtureRequest, client_fixture: str, upload_fixture: str
+):
+    client = request.getfixturevalue(client_fixture)
+    target_upload = request.getfixturevalue(upload_fixture)
     with pytest.raises(AuthorizationError) as excinfo:
-        foss.generate_report(upload, report_format=ReportFormat.SPDX3JSON, group="test")
-    assert f"Report generation for upload {upload.id} not authorized" in str(
+        client.generate_report(
+            target_upload, report_format=ReportFormat.SPDX3JSON, group="test"
+        )
+    assert f"Report generation for upload {target_upload.id} not authorized" in str(
         excinfo.value
     )
 
 
-def test_download_report_nogroup(foss: Fossology, upload: Upload):
+@pytest.mark.parametrize("client_fixture", ["foss", "foss_v2"])
+def test_download_report_nogroup(
+    request: pytest.FixtureRequest, client_fixture: str
+):
+    client = request.getfixturevalue(client_fixture)
     report_id = secrets.randbelow(1000)
     with pytest.raises(AuthorizationError) as excinfo:
-        foss.download_report(report_id, group="test")
+        client.download_report(report_id, group="test")
     assert f"Download of report {report_id} not authorized" in str(excinfo.value)
 
 
-def test_generate_report(foss: Fossology, upload: Upload):
-    report_id = foss.generate_report(upload, report_format=ReportFormat.SPDX3JSON)
+@pytest.mark.parametrize(
+    ("client_fixture", "upload_fixture"),
+    [("foss", "upload"), ("foss_v2", "upload_v2")],
+)
+def test_generate_report(
+    request: pytest.FixtureRequest, client_fixture: str, upload_fixture: str
+):
+    client = request.getfixturevalue(client_fixture)
+    target_upload = request.getfixturevalue(upload_fixture)
+    report_id = client.generate_report(
+        target_upload, report_format=ReportFormat.SPDX3JSON
+    )
     assert report_id
 
     # Plain text
-    report, report_name = foss.download_report(report_id)
+    report, report_name = client.download_report(report_id)
     report_path = Path.cwd() / "tests/files"
     with open(report_path / report_name, "wb") as report_file:
         report_file.write(report)
