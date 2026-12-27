@@ -4,12 +4,83 @@
 import secrets
 
 import pytest
+import requests
 import responses
 
 from fossology import Fossology
 from fossology.enums import SearchTypes
 from fossology.exceptions import AuthorizationError, FossologyApiError
 from fossology.obj import Upload
+from fossology.search import Search
+
+
+@pytest.fixture(params=["v1", "v2"])
+def search_client(request: pytest.FixtureRequest, foss_server: str):
+    client = Search()
+    client.api = f"{foss_server}/api/{request.param}"
+    client.version = request.param
+    with requests.Session() as session:
+        client.session = session
+        yield client
+
+
+@pytest.fixture(params=["foss", "foss_v2"])
+def foss_client(request: pytest.FixtureRequest):
+    return request.getfixturevalue(request.param)
+
+
+def verify_options(client: Search, call: responses.Call, options: dict):
+    """Options are sent as headers in API v1 and as query parameters in API v2"""
+    if client.version == "v2":
+        assert call.request.params == options
+        assert not set(options) & set(call.request.headers)
+    else:
+        assert call.request.params == {}
+        assert options.items() <= dict(call.request.headers).items()
+
+
+@responses.activate
+def test_search_request(search_client: Search):
+    responses.add(
+        responses.GET,
+        f"{search_client.api}/search",
+        json=[],
+        headers={"X-TOTAL-PAGES": "2"},
+    )
+
+    search_client.search(
+        searchType=SearchTypes.DIRECTORY,
+        filename="GPL%",
+        license="BSD & MIT",
+        group="fossy",
+        page_size=10,
+        all_pages=True,
+    )
+
+    assert len(responses.calls) == 2
+    for page, call in enumerate(responses.calls, start=1):
+        verify_options(
+            search_client,
+            call,
+            {
+                "searchType": "directory",
+                "filename": "GPL%",
+                "license": "BSD & MIT",
+                "groupName": "fossy",
+                "limit": "10",
+                "page": str(page),
+            },
+        )
+
+
+@responses.activate
+def test_filesearch_request(search_client: Search):
+    responses.add(responses.POST, f"{search_client.api}/filesearch", json=[])
+
+    search_client.filesearch(filelist=[{"sha1": "FAKE"}], group="fossy")
+
+    assert len(responses.calls) == 1
+    verify_options(search_client, responses.calls[0], {"groupName": "fossy"})
 
 
 def test_search_nogroup(foss: Fossology):
@@ -18,8 +89,10 @@ def test_search_nogroup(foss: Fossology):
     assert "Unable to get a result with the given search criteria" in str(excinfo.value)
 
 
-def test_search(foss: Fossology, upload: Upload):
-    search_result, _ = foss.search(searchType=SearchTypes.ALLFILES, filename="GPL%")
+def test_search(foss_client: Fossology, upload: Upload):
+    search_result, _ = foss_client.search(
+        searchType=SearchTypes.ALLFILES, filename="GPL%"
+    )
     assert search_result
 
 
@@ -44,8 +117,8 @@ def test_search_directory(foss: Fossology, upload: Upload):
     assert not search_result
 
 
-def test_search_upload(foss: Fossology, upload: Upload):
-    search_result, _ = foss.search(
+def test_search_upload(foss_client: Fossology, upload: Upload):
+    search_result, _ = foss_client.search(
         searchType=SearchTypes.ALLFILES,
         upload=upload,
         filename="share",
@@ -98,9 +171,9 @@ def test_filesearch(foss: Fossology, upload: Upload):
     assert foss.filesearch() == []
 
 
-def test_filesearch_nogroup(foss: Fossology):
+def test_filesearch_nogroup(foss_client: Fossology):
     with pytest.raises(AuthorizationError) as excinfo:
-        foss.filesearch(filelist=[], group="test")
+        foss_client.filesearch(filelist=[], group="test")
     assert "Not authorized to get a result with the given filesearch criteria" in str(
         excinfo.value
     )

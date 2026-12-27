@@ -64,6 +64,8 @@ class Search:
     ) -> tuple[list[SearchResult], int]:
         """Search for a specific file
 
+        The search criteria are sent as headers in API v1 and as query parameters in API v2.
+
         API Endpoint: GET /search
 
         :param searchType: Limit search to: directory, allfiles (default), containers
@@ -95,7 +97,7 @@ class Search:
         :raises FossologyApiError: if the REST call failed
         :raises AuthorizationError: if the REST call is not authorized
         """
-        headers = search_headers(
+        options = search_headers(
             searchType,
             upload,
             filename,
@@ -107,6 +109,7 @@ class Search:
             group,
             page_size,
         )
+        request_args = {"params" if self.version == "v2" else "headers": options}
 
         results_list = list()
         if all_pages:
@@ -115,8 +118,8 @@ class Search:
         else:
             x_total_pages = page
         while page <= x_total_pages:
-            headers["page"] = str(page)
-            response = self.session.get(f"{self.api}/search", headers=headers)  # type: ignore
+            options["page"] = str(page)
+            response = self.session.get(f"{self.api}/search", **request_args)  # type: ignore
 
             if response.status_code == 200:
                 for result in response.json():
@@ -144,6 +147,8 @@ class Search:
     ):
         """Search for files from hash sum
 
+        The group name is sent as a header in API v1 and as a query parameter in API v2.
+
         API Endpoint: POST /filesearch
 
         The response does not generate Python objects yet, the plain JSON data is simply returned.
@@ -157,14 +162,15 @@ class Search:
         :raises FossologyApiError: if the REST call failed
         :raises AuthorizationError: if the REST call is not authorized
         """
-        headers = {}
+        options = {}
         if group:
-            headers["groupName"] = group
+            options["groupName"] = group
+        request_args = {"params" if self.version == "v2" else "headers": options}
 
         response = self.session.post(  # type: ignore
             f"{self.api}/filesearch",
-            headers=headers,
             json=filelist,  # type: ignore
+            **request_args,
         )
 
         if response.status_code == 200:
