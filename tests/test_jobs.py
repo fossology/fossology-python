@@ -6,11 +6,13 @@ from typing import Dict
 from unittest.mock import Mock
 
 import pytest
+import requests
 import responses
 
 from fossology import Fossology
 from fossology.enums import JobStatus
 from fossology.exceptions import AuthorizationError, FossologyApiError
+from fossology.jobs import Jobs
 from fossology.obj import Upload
 
 
@@ -156,3 +158,44 @@ def test_paginated_list_jobs(foss: Fossology, upload_with_jobs: Upload):
     jobs, total_pages = foss.list_jobs(upload=upload_with_jobs, page_size=2, page=1)
     assert len(jobs) == 2
     assert total_pages == 3
+
+
+@pytest.fixture(params=["v1", "v2"])
+def jobs_client(request: pytest.FixtureRequest, foss_server: str):
+    client = Jobs()
+    client.api = f"{foss_server}/api/{request.param}"  # type: ignore
+    client.version = request.param  # type: ignore
+    with requests.Session() as session:
+        client.session = session  # type: ignore
+        yield client
+
+
+@responses.activate
+def test_list_jobs_pagination_request(jobs_client: Jobs):
+    version = jobs_client.version  # type: ignore
+    for page in ("1", "2"):
+        if version == "v2":
+            match = [
+                responses.matchers.query_param_matcher({"limit": "5", "page": page})
+            ]
+        else:
+            match = [
+                responses.matchers.header_matcher({"limit": "5", "page": page}),
+                responses.matchers.query_param_matcher({}),
+            ]
+        responses.add(
+            responses.GET,
+            f"{jobs_client.api}/jobs",  # type: ignore
+            json=[],
+            headers={"X-Total-Pages": "2"},
+            match=match,
+        )
+
+    _, total_pages = jobs_client.list_jobs(page_size=5, all_pages=True)
+
+    assert total_pages == 2
+    assert len(responses.calls) == 2
+    if version == "v2":
+        for c in responses.calls:
+            assert "limit" not in c.request.headers
+            assert "page" not in c.request.headers

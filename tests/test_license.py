@@ -6,11 +6,13 @@ import io
 from unittest.mock import MagicMock
 
 import pytest
+import requests
 import responses
 
 import fossology
 from fossology.enums import LicenseType, ObligationClass
 from fossology.exceptions import FossologyApiError
+from fossology.license import LicenseEndpoint
 from fossology.obj import License, Obligation
 
 
@@ -267,3 +269,51 @@ def test_obligation_object():
         "Obligation do not modify, Obligation (1) is classified yellow"
     )
     assert str(obligation) == expected_obligation_repr
+
+
+@pytest.fixture(params=["v1", "v2"])
+def license_client(request: pytest.FixtureRequest, foss_server: str):
+    client = LicenseEndpoint()
+    client.api = f"{foss_server}/api/{request.param}"
+    client.version = request.param
+    with requests.Session() as session:
+        client.session = session
+        yield client
+
+
+@responses.activate
+def test_list_licenses_pagination_request(license_client: LicenseEndpoint):
+    version = license_client.version
+    for page in ("1", "2"):
+        if version == "v2":
+            match = [
+                responses.matchers.query_param_matcher(
+                    {"kind": "main", "limit": "5", "page": page, "active": "true"}
+                )
+            ]
+        else:
+            match = [
+                responses.matchers.header_matcher(
+                    {"limit": "5", "page": page, "active": "true"}
+                ),
+                responses.matchers.query_param_matcher({"kind": "main"}),
+            ]
+        responses.add(
+            responses.GET,
+            f"{license_client.api}/license",
+            json=[],
+            headers={"X-Total-Pages": "2"},
+            match=match,
+        )
+
+    _, total_pages = license_client.list_licenses(
+        active=True, kind=LicenseType.MAIN, page_size=5, all_pages=True
+    )
+
+    assert total_pages == 2
+    assert len(responses.calls) == 2
+    if version == "v2":
+        for c in responses.calls:
+            assert "limit" not in c.request.headers
+            assert "page" not in c.request.headers
+            assert "active" not in c.request.headers
