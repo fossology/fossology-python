@@ -1,12 +1,16 @@
 # Copyright 2023 Siemens AG
 # SPDX-License-Identifier: MIT
 
+from unittest.mock import Mock
+
 import pytest
+import requests
 import responses
 
 from fossology import Fossology
 from fossology.enums import CopyrightStatus, PrevNextSelection
 from fossology.exceptions import FossologyApiError
+from fossology.items import Items
 from fossology.obj import FileInfo, Upload
 
 
@@ -211,6 +215,34 @@ def test_upload_get_prev_next_no_clearing(foss: Fossology, upload_with_jobs: Upl
         PrevNextSelection.NOCLEARING.value,  # type: ignore
     )
     assert prev_next
+
+
+@pytest.fixture
+def items_client(foss_server: str):
+    client = Items()
+    client.api = f"{foss_server}/api/v1"  # type: ignore
+    with requests.Session() as session:
+        client.session = session  # type: ignore
+        yield client
+
+
+@responses.activate
+@pytest.mark.parametrize(
+    "selection", [PrevNextSelection.WITHLICENSES, PrevNextSelection.NOCLEARING]
+)
+def test_upload_get_prev_next_sends_selection_value(
+    items_client: Items, selection: PrevNextSelection
+):
+    upload = Mock(id=1, uploadname="upload")
+    responses.add(
+        responses.GET,
+        f"{items_client.api}/uploads/1/item/2/prev-next",  # type: ignore
+        json={"prevItemId": 1, "nextItemId": 3},
+        match=[responses.matchers.query_param_matcher({"selection": selection.value})],
+    )
+    prev_next = items_client.get_prev_next(upload, 2, selection)
+    assert prev_next.prevItemId == 1
+    assert prev_next.nextItemId == 3
 
 
 def test_upload_get_prev_next_with_unknown_item_raises_api_error(
