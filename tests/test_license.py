@@ -3,6 +3,7 @@
 
 import csv
 import io
+import secrets
 from unittest.mock import MagicMock
 
 import pytest
@@ -247,6 +248,35 @@ def test_patch_license_and_get_by_shortname(
     assert license_found.shortName == "License-2.0"
     assert license_found.fullName == "Inner Source license 2.0"
     assert license_found.risk == 1
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"fullname": "New name"},
+        {"text": "New text"},
+        {"url": "https://licenses.org/new.txt"},
+        {"risk": 5},
+        {"text": ""},
+    ],
+)
+def test_patch_license_keeps_fields_not_given(foss: fossology.Fossology, changes: dict):
+    shortname = f"License-{secrets.token_hex(4)}"
+    expected = {
+        "fullname": "Original name",
+        "text": f"Original text of {shortname}",  # license texts must be unique
+        "url": "https://licenses.org/original.txt",
+        "risk": 3,
+    }
+    foss.add_license(License(shortname, *expected.values(), False))
+    foss.update_license(shortname, **changes)
+    found = foss.detail_license(shortname)
+    assert {
+        "fullname": found.fullName,
+        "text": found.text,
+        "url": found.url,
+        "risk": found.risk,
+    } == {**expected, **changes}
 
 
 def test_license_to_json(test_license: License):
