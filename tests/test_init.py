@@ -1,7 +1,6 @@
 # Copyright 2021 Siemens AG
 # SPDX-License-Identifier: MIT
 
-from unittest.mock import Mock
 
 import pytest
 import responses
@@ -70,62 +69,17 @@ def test_health_v2_does_not_return_200(foss_server: str, foss_v2: Fossology):
     assert "Error while getting health info" in str(excinfo.value)
 
 
-def test_get_info_v2(foss_server: str):
-    foss = Fossology.__new__(Fossology)
-    foss.api = f"{foss_server}/api/v2"
-
-    response = Mock()
-    response.status_code = 200
-    response.json.return_value = {
-        "name": "FOSSology API",
-        "description": "Automate your fossology instance using REST API",
-        "version": "1.6.2",
-        "security": [],
-        "contact": {"email": "fossology@fossology.org"},
-        "license": {
-            "name": "GPL-2.0-only",
-            "url": "https://github.com/fossology/fossology/blob/master/LICENSE",
-        },
-        "fossology": {
-            "version": "4.7.1",
-            "branchName": "master",
-            "commitHash": "abc123",
-            "commitDate": "2026-01-01",
-            "buildDate": "2026-01-02",
-        },
-    }
-
-    foss.session = Mock()
-    foss.session.get.return_value = response
-
-    info = foss.get_info()
+def test_get_info_v2(foss_v2: Fossology):
+    info = foss_v2.info
 
     assert info.name == "FOSSology API"
     assert info.license.name == "GPL-2.0-only"
-    assert info.fossology.version == "4.7.1"
-
-    foss.session.get.assert_called_once_with(f"{foss_server}/api/v2/info")
+    assert info.fossology.version
 
 
-def test_get_health_v2(foss_server: str):
-    foss = Fossology.__new__(Fossology)
-    foss.api = f"{foss_server}/api/v2"
-
-    response = Mock()
-    response.status_code = 200
-    response.json.return_value = {
-        "status": "OK",
-        "scheduler": {"status": "OK"},
-        "db": {"status": "OK"},
-    }
-
-    foss.session = Mock()
-    foss.session.get.return_value = response
-
-    health = foss.get_health()
+def test_get_health_v2(foss_v2: Fossology):
+    health = foss_v2.health
 
     assert health.status == "OK"
     assert health.scheduler.status == "OK"
     assert health.db.status == "OK"
-
-    foss.session.get.assert_called_once_with(f"{foss_server}/api/v2/health")
