@@ -279,6 +279,19 @@ def test_patch_license_keeps_fields_not_given(foss: fossology.Fossology, changes
     } == {**expected, **changes}
 
 
+def test_patch_license_without_fields_changes_nothing(foss: fossology.Fossology):
+    shortname = f"License-{secrets.token_hex(4)}"
+    foss.add_license(
+        License(shortname, "Name", f"Text of {shortname}", "https://l.org", 3, False)
+    )
+    before = foss.detail_license(shortname)
+    with pytest.raises(FossologyApiError) as excinfo:
+        foss.update_license(shortname)
+    assert f"Unable to update license {shortname}" in str(excinfo.value)
+    after = foss.detail_license(shortname)
+    assert after.to_json() == before.to_json()
+
+
 def test_license_to_json(test_license: License):
     json_license = test_license.to_json()
     assert isinstance(json_license, str)
