@@ -2,6 +2,34 @@
 
 <!-- version list -->
 
+## v4.0.4 (2026-12-30)
+
+### Bug Fixes
+
+- **folders**: Send folder options as query parameters in API v2
+  ([#217](https://github.com/fossology/fossology-python/pull/217),
+  [`8bf467c`](https://github.com/fossology/fossology-python/commit/8bf467c715a6ef61bba3da0955b12f3b7e9b7606))
+
+### Chores
+
+- **deps**: Bump certifi from 2026.6.17 to 2026.10.18
+  ([#215](https://github.com/fossology/fossology-python/pull/215),
+  [`71a6d91`](https://github.com/fossology/fossology-python/commit/71a6d91eff796b22d27ace8c848845a2b1781896))
+
+### Testing
+
+- Add v2 group endpoint coverage ([#216](https://github.com/fossology/fossology-python/pull/216),
+  [`e3249e2`](https://github.com/fossology/fossology-python/commit/e3249e22923040d84913de1d872270f6ceb052f4))
+
+- Add v2 info and health endpoint coverage
+  ([#216](https://github.com/fossology/fossology-python/pull/216),
+  [`e3249e2`](https://github.com/fossology/fossology-python/commit/e3249e22923040d84913de1d872270f6ceb052f4))
+
+- Use v2 fixture for init endpoint tests
+  ([#216](https://github.com/fossology/fossology-python/pull/216),
+  [`e3249e2`](https://github.com/fossology/fossology-python/commit/e3249e22923040d84913de1d872270f6ceb052f4))
+
+
 ## v4.0.3 (2026-12-22)
 
 ### Bug Fixes
