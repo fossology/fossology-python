@@ -1,6 +1,6 @@
 [project]
 name = "fossology"
-version = "4.0.6"
+version = "4.0.7"
 description = "A library to automate Fossology from Python scripts"
 authors = [{name = "Marion Deveaud", email = "marion.deveaud@siemens.com"}]
 license = {text = "MIT License"}

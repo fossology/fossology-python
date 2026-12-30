@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v4.0.7 (2026-12-30)
+
+### Bug Fixes
+
+- **jobs,license**: Send pagination as query parameters in API v2
+  ([#222](https://github.com/fossology/fossology-python/pull/222),
+  [`8c7bf82`](https://github.com/fossology/fossology-python/commit/8c7bf821c6ce813fa3e9071f5fdc052ef64871cb))
+
+
 ## v4.0.6 (2026-12-30)
 
 ### Bug Fixes
