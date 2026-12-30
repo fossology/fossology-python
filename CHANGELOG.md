@@ -2,6 +2,15 @@
 
 <!-- version list -->
 
+## v4.0.5 (2026-12-30)
+
+### Bug Fixes
+
+- **search**: Send search options as query parameters in API v2
+  ([#219](https://github.com/fossology/fossology-python/pull/219),
+  [`7ec0be9`](https://github.com/fossology/fossology-python/commit/7ec0be9026ea625e6c1939cc5f0f09306447a886))
+
+
 ## v4.0.4 (2026-12-30)
 
 ### Bug Fixes
