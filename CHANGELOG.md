@@ -2,6 +2,21 @@
 
 <!-- version list -->
 
+## v4.0.6 (2026-12-30)
+
+### Bug Fixes
+
+- **license**: Keep fields not passed to update_license
+  ([#220](https://github.com/fossology/fossology-python/pull/220),
+  [`b374c45`](https://github.com/fossology/fossology-python/commit/b374c45c246a17ef0316a25b80212734e33b80c9))
+
+### Testing
+
+- **license**: Check update_license without fields
+  ([#220](https://github.com/fossology/fossology-python/pull/220),
+  [`b374c45`](https://github.com/fossology/fossology-python/commit/b374c45c246a17ef0316a25b80212734e33b80c9))
+
+
 ## v4.0.5 (2026-12-30)
 
 ### Bug Fixes
