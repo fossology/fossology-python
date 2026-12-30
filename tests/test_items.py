@@ -16,11 +16,7 @@ def test_item_info(foss: Fossology, upload_with_jobs: Upload):
     assert info.meta_info
 
 
-@pytest.mark.xfail
 def test_item_info_v2(foss_v2: Fossology, upload_with_jobs: Upload):
-    # FIXME: Currently, the v2 API does not return meta_info for item_info but
-    # Unable to get a result with the given search criteria: At least one parameter,
-    # containing a value is required (400)
     files, _ = foss_v2.search(license="BSD")
     info: FileInfo = foss_v2.item_info(upload_with_jobs, files[0].uploadTreeId)
     assert info.meta_info
