@@ -24,6 +24,18 @@ class FolderFactory:
 class Folders:
     """Class dedicated to all "folders" related endpoints"""
 
+    def _folder_options(self, options: dict) -> dict:
+        """Get the request arguments to send folder options to the API
+
+        The options are sent as headers in API v1 and as query parameters in API v2.
+
+        :param options: the names and values of the options
+        :type options: dict
+        :return: the keyword arguments for the request
+        :rtype: dict
+        """
+        return {"params" if self.version == "v2" else "headers": options}
+
     def list_folders(self):
         """Get the list of folders.
 
@@ -95,16 +107,18 @@ class Folders:
         :raises FossologyApiError: if the REST call failed
         :raises AuthorizationError: if the REST call is not authorized
         """
-        headers = {
+        options = {
             "parentFolder": f"{parent.id}",
             "folderName": f"{name}",
         }
         if description:
-            headers["folderDescription"] = description
+            options["folderDescription"] = description
         if group:
-            headers["groupName"] = group
+            options["groupName"] = group
 
-        response = self.session.post(f"{self.api}/folders", headers=headers)
+        response = self.session.post(
+            f"{self.api}/folders", **self._folder_options(options)
+        )
 
         if response.status_code == 200:
             logger.info(
@@ -154,13 +168,15 @@ class Folders:
         :rtype: Folder() object
         :raises FossologyApiError: if the REST call failed
         """
-        headers = dict()
+        options = dict()
         if name:
-            headers["name"] = name
+            options["name"] = name
         if description:
-            headers["description"] = description
+            options["description"] = description
 
-        response = self.session.patch(f"{self.api}/folders/{folder.id}", headers=headers)
+        response = self.session.patch(
+            f"{self.api}/folders/{folder.id}", **self._folder_options(options)
+        )
         if response.status_code == 200:
             folder = self.detail_folder(folder.id)
             logger.info(f"{folder} has been updated")
@@ -199,8 +215,10 @@ class Folders:
         :rtype: Folder() object
         :raises FossologyApiError: if the REST call failed
         """
-        headers = {"parent": str(parent.id), "action": action}
-        response = self.session.put(f"{self.api}/folders/{folder.id}", headers=headers)
+        options = {"parent": str(parent.id), "action": action}
+        response = self.session.put(
+            f"{self.api}/folders/{folder.id}", **self._folder_options(options)
+        )
         if response.status_code == 202:
             logger.info(f"Folder {folder.name} has been {action}d to {parent.name}")
             self.folders = self.list_folders()
