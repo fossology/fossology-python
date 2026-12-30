@@ -186,20 +186,16 @@ def test_report_client_http_errors(
         report_client.import_report(sample_upload, str(report_file))
 
 
-@pytest.mark.parametrize(
-    ("client_fixture", "upload_fixture"),
-    [("foss", "upload"), ("foss_v2", "upload_v2")],
-)
+@pytest.mark.parametrize("client_fixture", ["foss", "foss_v2"])
 def test_report_nogroup(
-    request: pytest.FixtureRequest, client_fixture: str, upload_fixture: str
+    request: pytest.FixtureRequest, client_fixture: str, upload: Upload
 ):
     client = request.getfixturevalue(client_fixture)
-    target_upload = request.getfixturevalue(upload_fixture)
     with pytest.raises(AuthorizationError) as excinfo:
         client.generate_report(
-            target_upload, report_format=ReportFormat.SPDX3JSON, group="test"
+            upload, report_format=ReportFormat.SPDX3JSON, group="test"
         )
-    assert f"Report generation for upload {target_upload.id} not authorized" in str(
+    assert f"Report generation for upload {upload.id} not authorized" in str(
         excinfo.value
     )
 
@@ -215,17 +211,13 @@ def test_download_report_nogroup(
     assert f"Download of report {report_id} not authorized" in str(excinfo.value)
 
 
-@pytest.mark.parametrize(
-    ("client_fixture", "upload_fixture"),
-    [("foss", "upload"), ("foss_v2", "upload_v2")],
-)
+@pytest.mark.parametrize("client_fixture", ["foss", "foss_v2"])
 def test_generate_report(
-    request: pytest.FixtureRequest, client_fixture: str, upload_fixture: str
+    request: pytest.FixtureRequest, client_fixture: str, upload: Upload
 ):
     client = request.getfixturevalue(client_fixture)
-    target_upload = request.getfixturevalue(upload_fixture)
     report_id = client.generate_report(
-        target_upload, report_format=ReportFormat.SPDX3JSON
+        upload, report_format=ReportFormat.SPDX3JSON
     )
     assert report_id
 
