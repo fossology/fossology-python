@@ -5,7 +5,9 @@ from unittest.mock import Mock
 
 import click
 import pytest
+from click.testing import CliRunner
 
+from fossology import foss_cli
 from fossology.foss_cli import get_newest_upload_of_file
 
 
@@ -52,3 +54,31 @@ def test_get_newest_upload_of_file(upload_ids, expected_id):
     else:
         assert result is uploads[expected_id]
         foss.detail_upload.assert_called_once_with(expected_id)
+
+
+def test_delete_upload_stops_when_the_upload_does_not_exist(caplog):
+    """Deleting a name that is not there must not reach the API with None."""
+    foss = Mock()
+    foss.list_uploads.return_value = (
+        [SimpleNamespace(id=1, uploadname="other.tar.gz")],
+        1,
+    )
+    result = CliRunner().invoke(
+        foss_cli.delete_upload, ["missing.tar.gz"], obj={"FOSS": foss}
+    )
+
+    assert result.exit_code == 1
+    assert "Unable to find upload missing.tar.gz" in caplog.text
+    foss.delete_upload.assert_not_called()
+
+
+def test_delete_upload_deletes_the_matching_upload():
+    foss = Mock()
+    upload = SimpleNamespace(id=7, uploadname="package.tar.gz")
+    foss.list_uploads.return_value = ([upload], 1)
+    result = CliRunner().invoke(
+        foss_cli.delete_upload, ["package.tar.gz"], obj={"FOSS": foss}
+    )
+
+    assert result.exit_code == 0
+    foss.delete_upload.assert_called_once_with(upload)
