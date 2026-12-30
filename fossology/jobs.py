@@ -45,8 +45,11 @@ class Jobs:
         :rtype: Tuple(list of Job, int)
         :raises FossologyApiError: if the REST call failed
         """
-        params = {}
-        headers = {"limit": str(page_size)}
+        # API v2 reads limit and page from the query string, v1 from headers
+        params: dict = {}
+        headers: dict[str, str] = {}
+        paging = params if self.version == "v2" else headers  # type: ignore
+        paging["limit"] = str(page_size)
         if upload:
             params["upload"] = upload.id
 
@@ -60,7 +63,7 @@ class Jobs:
         else:
             x_total_pages = page
         while page <= x_total_pages:
-            headers["page"] = str(page)
+            paging["page"] = str(page)
             response = self.session.get(jobs_endpoint, params=params, headers=headers)  # type: ignore
             if response.status_code == 200:
                 for job in response.json():

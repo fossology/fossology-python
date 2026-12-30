@@ -34,6 +34,7 @@ class LicenseEndpoint:
 
     api: str
     session: "requests.Session"
+    version: str
     
 
     def list_licenses(
@@ -63,18 +64,22 @@ class LicenseEndpoint:
         :raises FossologyApiError: if the REST call failed
         """
         license_list = list()
-        headers: dict[str, str] = {"limit": str(page_size)}
+        # API v2 reads limit, page and active from the query string, v1 from headers
+        params: dict[str, str] = {"kind": kind.value}
+        headers: dict[str, str] = {}
+        paging = params if self.version == "v2" else headers
+        paging["limit"] = str(page_size)
         if active:
-            headers["active"] = json.dumps(True)
+            paging["active"] = json.dumps(True)
         if all_pages:
             # will be reset after the total number of pages has been retrieved from the API
             x_total_pages = 2
         else:
             x_total_pages = page
         while page <= x_total_pages:
-            headers["page"] = str(page)
+            paging["page"] = str(page)
             response = self.session.get(
-                f"{self.api}/license?kind={kind.value}", headers=headers
+                f"{self.api}/license", params=params, headers=headers
             )
             if response.status_code == 200:
                 for license in response.json():
