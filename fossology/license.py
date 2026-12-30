@@ -228,12 +228,14 @@ class LicenseEndpoint:
     def update_license(
         self,
         shortname: str,
-        fullname: str = "",
-        text: str = "",
-        url: str = "",
-        risk: int = 2,
+        fullname: str | None = None,
+        text: str | None = None,
+        url: str | None = None,
+        risk: int | None = None,
     ):
         """Update a license
+
+        Only the given fields are changed. Pass an empty string to clear a field.
 
         API Endpoint: PATCH /license/{shortname}
 
@@ -241,7 +243,7 @@ class LicenseEndpoint:
         :param fullName: the new fullName of the license (optional)
         :param text: the new text of the license (optional)
         :param url: the new url of the license (optional)
-        :param risk: the new risk of the license (default: 2)
+        :param risk: the new risk of the license (optional)
         :type shortName: str
         :type fullName: str
         :type text: str
@@ -254,8 +256,9 @@ class LicenseEndpoint:
             "fullName": fullname,
             "text": text,
             "url": url,
-            "risk": str(risk),
+            "risk": str(risk) if risk is not None else None,
         }
+        license_data = {k: v for k, v in license_data.items() if v is not None}
         response = self.session.patch(
             f"{self.api}/license/{quote(shortname)}",
             data=json.dumps(license_data),
