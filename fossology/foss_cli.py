@@ -641,6 +641,10 @@ def delete_upload(
             logger.debug(f"Found upload to delete: {upload}")
             break
 
+    if not upload:
+        logger.fatal(f"Unable to find upload {upload_name}.")
+        ctx.exit(1)
+
     foss.delete_upload(upload)
     logger.debug(f"Delete command was send to {foss.host} for upload {upload}")
 
