@@ -615,15 +615,35 @@ class AgentsRevision(object):
 class Job(object):
     """FOSSology job."""
 
-    def __init__(self, id, name, queueDate, uploadId, userId, groupId, eta, status, **kwargs):
+    def __init__(
+        self,
+        id,
+        name,
+        queueDate,
+        uploadId,
+        userId=None,
+        groupId=None,
+        eta=None,
+        status=None,
+        userName=None,
+        groupName=None,
+        jobQueue=None,
+        **kwargs,
+    ):
         self.id = id
         self.name = name
         self.queueDate = queueDate
         self.uploadId = uploadId
         self.userId = userId
         self.groupId = groupId
+        self.userName = userName
+        self.groupName = groupName
         self.eta = eta
         self.status = status
+        self.jobQueue = [
+            job if isinstance(job, JobQueue) else JobQueue.from_json(job)
+            for job in (jobQueue or [])
+        ]
         self.additional_info = kwargs
 
     def __str__(self):

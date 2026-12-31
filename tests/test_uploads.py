@@ -118,10 +118,9 @@ def test_upload_for_group_v2(foss_v2: Fossology, test_file_path: str):
     foss_v2.delete_group(group_access.id)
 
 
-@pytest.mark.xfail
 def test_upload_v2(upload_v2: Upload):
     assert upload_v2.uploadname == "base-files_10.3-debian10-test.tar.bz2"
-    assert upload_v2.hash.sha1 == "D4D663FC2877084362FB2297337BE05684869B00"
+    assert upload_v2.hash.sha1 == "7A36310AB05CD8401A1CC16B934D998ED491EB12"
     assert str(upload_v2) == (
         f"Upload '{upload_v2.uploadname}' ({upload_v2.id}, {upload_v2.hash.size}B, {upload_v2.hash.sha1}) "
         f"in folder {upload_v2.foldername} ({upload_v2.folderid})"
