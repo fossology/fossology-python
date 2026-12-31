@@ -13,7 +13,7 @@ from fossology import Fossology
 from fossology.enums import JobStatus
 from fossology.exceptions import AuthorizationError, FossologyApiError
 from fossology.jobs import Jobs
-from fossology.obj import Upload
+from fossology.obj import Folder, Upload
 
 
 def test_unpack_jobs(foss: Fossology, upload: Upload):
@@ -21,10 +21,19 @@ def test_unpack_jobs(foss: Fossology, upload: Upload):
     assert len(jobs) == 3
 
 
-def test_nogroup_jobs(foss: Fossology, upload: Upload, foss_schedule_agents: Dict):
+@pytest.mark.parametrize("client_fixture", ["foss", "foss_v2"])
+def test_nogroup_jobs(
+    request: pytest.FixtureRequest,
+    client_fixture: str,
+    upload: Upload,
+    foss_schedule_agents: Dict,
+):
+    client = request.getfixturevalue(client_fixture)
     # Create jobs for unknown group
     with pytest.raises(AuthorizationError) as excinfo:
-        foss.schedule_jobs(foss.rootFolder, upload, foss_schedule_agents, group="test")
+        client.schedule_jobs(
+            client.rootFolder, upload, foss_schedule_agents, group="test"
+        )
     assert "Scheduling job not authorized" in str(excinfo.value)
 
 
@@ -199,3 +208,98 @@ def test_list_jobs_pagination_request(jobs_client: Jobs):
         for c in responses.calls:
             assert "limit" not in c.request.headers
             assert "page" not in c.request.headers
+
+
+@responses.activate
+@pytest.mark.parametrize("group", [None, "Research & QA"])
+def test_schedule_jobs_request(jobs_client: Jobs, fake_hash: dict, group: str | None):
+    version = jobs_client.version  # type: ignore
+    folder = Folder(1, "Software Repository", "Root folder", None)
+    upload = Upload(
+        folderid=folder.id,
+        foldername=folder.name,
+        id=42,
+        description="Sample upload",
+        uploadname="sample.tar.gz",
+        uploaddate="2026-12-31",
+        hash=fake_hash,
+    )
+    spec = {"analysis": {"nomos": True}}
+
+    expected_params = {"folderId": str(folder.id), "uploadId": str(upload.id)}
+    if group:
+        expected_params["groupName"] = group
+
+    if version == "v2":
+        match = [
+            responses.matchers.query_param_matcher(expected_params),
+            responses.matchers.header_matcher({"Content-Type": "application/json"}),
+            responses.matchers.json_params_matcher(spec),
+        ]
+    else:
+        match = [
+            responses.matchers.header_matcher(
+                {**expected_params, "Content-Type": "application/json"}
+            ),
+            responses.matchers.query_param_matcher({}),
+            responses.matchers.json_params_matcher(spec),
+        ]
+
+    responses.add(
+        responses.POST,
+        f"{jobs_client.api}/jobs",  # type: ignore
+        status=201,
+        json={"code": 201, "message": 99},
+        match=match,
+    )
+    responses.add(
+        responses.GET,
+        f"{jobs_client.api}/jobs/99",  # type: ignore
+        status=200,
+        json={
+            "id": 99,
+            "name": upload.uploadname,
+            "queueDate": "2026-12-31 12:00:00",
+            "uploadId": upload.id,
+            "userId": 2,
+            "groupId": 2,
+            "eta": 0,
+            "status": "Completed",
+        },
+    )
+
+    job = jobs_client.schedule_jobs(folder, upload, spec, group=group)
+
+    assert job.id == 99
+    assert len(responses.calls) == 2
+    if version == "v2":
+        for header_name in ("folderId", "uploadId", "groupName"):
+            assert header_name not in responses.calls[0].request.headers
+
+
+@responses.activate
+@pytest.mark.parametrize(
+    ("status", "exc_cls"),
+    [(403, AuthorizationError), (500, FossologyApiError)],
+)
+def test_schedule_jobs_http_errors(
+    jobs_client: Jobs, fake_hash: dict, status: int, exc_cls: type[Exception]
+):
+    folder = Folder(1, "Software Repository", "Root folder", None)
+    upload = Upload(
+        folderid=folder.id,
+        foldername=folder.name,
+        id=42,
+        description="Sample upload",
+        uploadname="sample.tar.gz",
+        uploaddate="2026-12-31",
+        hash=fake_hash,
+    )
+    responses.add(
+        responses.POST,
+        f"{jobs_client.api}/jobs",  # type: ignore
+        status=status,
+    )
+
+    with pytest.raises(exc_cls):
+        jobs_client.schedule_jobs(folder, upload, {"analysis": {"nomos": True}})
