@@ -27,7 +27,7 @@ def test_list_and_detail_jobs_v2(foss_v2: Fossology, upload_v2: Upload):
     assert len(jobs) >= 1
     assert total_pages >= 1
     job = jobs[0]
-    assert job.uploadId == upload_v2.id
+    assert int(job.uploadId) == upload_v2.id
     assert job.userId is None
     assert job.groupId is None
     assert job.userName == foss_v2.user.name
