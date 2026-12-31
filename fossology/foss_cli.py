@@ -168,10 +168,11 @@ def get_newest_upload_of_file(ctx: click.Context, filename: str, folder_name: st
     the_uploads, _ = foss.list_uploads(
         folder=folder_name if folder_name else foss.rootFolder,
     )
+    upload_name = os.path.basename(filename)
     found = None
     newest_date = "0000-09-05 13:25:38.079869+00"
     for a_upload in the_uploads:
-        if filename.endswith(a_upload.uploadname):
+        if upload_name == a_upload.uploadname:
             if a_upload.uploaddate > newest_date:
                 newest_date = a_upload.uploaddate
                 found = a_upload
