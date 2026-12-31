@@ -132,7 +132,7 @@ class Items:
         :param selection: tell Fossology server how to select prev-next item
         :type upload: Upload
         :type item_id: int
-        :type selection: str
+        :type selection: PrevNextSelection
         :return: list of items for the clearing history
         :rtype: List[GetPrevNextItem]
         :raises FossologyApiError: if the REST call failed
@@ -140,7 +140,12 @@ class Items:
         """
         params = {}
         if selection:
-            params["selection"] = selection
+            # Plain strings ("withLicenses", "noClearing") are still accepted
+            params["selection"] = (
+                selection.value
+                if isinstance(selection, PrevNextSelection)
+                else selection
+            )
 
         response = self.session.get(  # type: ignore
             f"{self.api}/uploads/{upload.id}/item/{item_id}/prev-next",  # type: ignore
