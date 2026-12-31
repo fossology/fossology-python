@@ -72,12 +72,30 @@ def list_uploads_parameters(
 class Uploads:
     """Class dedicated to all "uploads" related endpoints"""
 
+    api: str
+    version: str
+    session: "requests.Session"
+
+    def _upload_options(self, options: dict[str, str]) -> dict:
+        """Get the request arguments to send upload options to the API
+
+        The options are sent as headers in API v1 and as query parameters in API v2.
+
+        :param options: the names and values of the options
+        :type options: dict
+        :return: the keyword arguments for the request
+        :rtype: dict
+        """
+        return {"params" if self.version == "v2" else "headers": options}
+
     # Retry until the unpack agent is finished
     @retry(retry=retry_if_exception_type(TryAgain), stop=stop_after_attempt(10))
     def detail_upload(
         self, upload_id: int, group: str | None = None, wait_time: int = 0
     ) -> Upload:
         """Get detailed information about an upload
+
+        ``groupName`` is sent as a header in API v1 and as a query parameter in API v2.
 
         API Endpoint: GET /uploads/{id}
 
@@ -108,10 +126,10 @@ class Uploads:
         :raises AuthorizationError: if the REST call is not authorized
         :raises TryAgain: if the upload times out after 10 retries
         """
-        headers = {}
-        if group:
-            headers["groupName"] = group
-        response = self.session.get(f"{self.api}/uploads/{upload_id}", headers=headers)  # type: ignore
+        options = {"groupName": group} if group else {}
+        response = self.session.get(
+            f"{self.api}/uploads/{upload_id}", **self._upload_options(options)
+        )
 
         if response.status_code == 200:
             logger.debug(f"Got details for upload {upload_id}")
@@ -154,6 +172,8 @@ class Uploads:
         wait_time: int = 0,
     ):
         """Upload a package to FOSSology
+
+        ``groupName`` is sent as a header in API v1 and as a query parameter in API v2.
 
         API Endpoint: POST /uploads
 
@@ -257,41 +277,47 @@ class Uploads:
             "uploadType": "file",
         }
 
-        headers = {}
-        if "v1" in self.api:  # type: ignore
+        endpoint = f"{self.api}/uploads"
+        headers: dict = {}
+        params: dict[str, str] = {}
+        if self.version == "v2":
+            if group:
+                params["groupName"] = group
+        else:
             headers = {
                 k: str(v).lower() if isinstance(v, bool) else v for k, v in data.items()
             }  # Needed for API v1.x
-            headers["groupName"] = group
-            endpoint = f"{self.api}/uploads"  # type: ignore
-        else:
             if group:
-                endpoint = f"{self.api}/uploads?groupName={group}"  # type: ignore
-            else:
-                endpoint = f"{self.api}/uploads"  # type: ignore
+                headers["groupName"] = group
 
         if file:
-            data["uploadType"] = headers["uploadType"] = "file"
+            data["uploadType"] = "file"
+            if self.version != "v2":
+                headers["uploadType"] = "file"
             with open(file, "rb") as fp:
                 files = {"fileInput": fp}
-                response = self.session.post(  # type: ignore
-                    endpoint, files=files, headers=headers, data=data
+                response = self.session.post(
+                    endpoint, files=files, headers=headers, params=params, data=data
                 )
         elif vcs or url or server:
             if vcs:
-                data["location"] = vcs  # type: ignore
-                data["uploadType"] = headers["uploadType"] = "vcs"
+                data["location"] = vcs
+                upload_type = "vcs"
             elif url:
-                data["location"] = url  # type: ignore
-                data["uploadType"] = headers["uploadType"] = "url"
-            elif server:
-                data["location"] = server  # type: ignore
-                data["uploadType"] = headers["uploadType"] = "server"
+                data["location"] = url
+                upload_type = "url"
+            else:
+                data["location"] = server
+                upload_type = "server"
+            data["uploadType"] = upload_type
+            if self.version != "v2":
+                headers["uploadType"] = upload_type
             headers["Content-Type"] = "application/json"
-            response = self.session.post(  # type: ignore
+            response = self.session.post(
                 endpoint,
                 data=json.dumps(data),
                 headers=headers,
+                params=params,
             )
         else:
             logger.info(
@@ -334,6 +360,8 @@ class Uploads:
     def upload_summary(self, upload: Upload, group=None):
         """Get clearing information about an upload
 
+        ``groupName`` is sent as a header in API v1 and as a query parameter in API v2.
+
         API Endpoint: GET /uploads/{id}/summary
 
         :param upload: the upload to gather data from
@@ -345,12 +373,10 @@ class Uploads:
         :raises FossologyApiError: if the REST call failed
         :raises AuthorizationError: if the REST call is not authorized
         """
-        headers = {}
-        if group:
-            headers["groupName"] = group
-        response = self.session.get(  # type: ignore
-            f"{self.api}/uploads/{upload.id}/summary",  # type: ignore
-            headers=headers,  # type: ignore
+        options = {"groupName": group} if group else {}
+        response = self.session.get(
+            f"{self.api}/uploads/{upload.id}/summary",
+            **self._upload_options(options),
         )
 
         if response.status_code == 200:
@@ -512,6 +538,8 @@ class Uploads:
     ) -> list[UploadLicenses] | None:
         """Get clearing information about an upload
 
+        ``groupName`` is sent as a header in API v1 and as a query parameter in API v2.
+
         API Endpoint: GET /uploads/{id}/licenses
 
         :param upload: the upload to gather data from
@@ -541,15 +569,17 @@ class Uploads:
         else:
             params["agent"] = agent = "nomos"  # type: ignore
 
-        headers = {}
+        headers: dict[str, str] = {}
         if group:
-            headers["groupName"] = group
-            params["groupName"] = group  # type: ignore
+            if self.version == "v2":
+                params["groupName"] = group  # type: ignore
+            else:
+                headers["groupName"] = group
 
-        response = self.session.get(  # type: ignore
-            f"{self.api}/uploads/{upload.id}/licenses",  # type: ignore
+        response = self.session.get(
+            f"{self.api}/uploads/{upload.id}/licenses",
             params=params,
-            headers=headers,  # type: ignore
+            headers=headers,
         )
 
         if response.status_code == 200:
@@ -621,6 +651,8 @@ class Uploads:
     def delete_upload(self, upload, group=None):
         """Delete an upload
 
+        ``groupName`` is sent as a header in API v1 and as a query parameter in API v2.
+
         API Endpoint: DELETE /uploads/{id}
 
         :param upload: the upload to be deleted
@@ -630,13 +662,11 @@ class Uploads:
         :raises FossologyApiError: if the REST call failed
         :raises AuthorizationError: if the REST call is not authorized
         """
-        headers = {}
-        if group:
-            headers["groupName"] = group
-        response = self.session.delete(  # type: ignore
-            f"{self.api}/uploads/{upload.id}",  # type: ignore
-            headers=headers,
-            timeout=5,  # type: ignore
+        options = {"groupName": group} if group else {}
+        response = self.session.delete(
+            f"{self.api}/uploads/{upload.id}",
+            timeout=5,
+            **self._upload_options(options),
         )
 
         if response.status_code == 202:
@@ -665,6 +695,9 @@ class Uploads:
     ):
         """Get uploads according to filtering criteria (or all available)
 
+        Parameters ``groupName``, ``limit``, and ``page`` are sent as headers in API v1
+        and as query parameters in API v2.
+
         API Endpoint: GET /uploads
 
         :param folder: only list uploads from the given folder
@@ -692,9 +725,11 @@ class Uploads:
         :raises FossologyApiError: if the REST call failed
         :raises AuthorizationError: if the REST call is not authorized
         """
-        headers = {"limit": str(page_size)}
-        if group:
-            headers["groupName"] = group
+        headers: dict[str, str] = {}
+        if self.version != "v2":
+            headers["limit"] = str(page_size)
+            if group:
+                headers["groupName"] = group
 
         params = list_uploads_parameters(
             folder=folder,
@@ -703,8 +738,8 @@ class Uploads:
             status=status,
             assignee=assignee,
             since=since,
-            group=group,
-            limit=str(page_size),
+            group=group if self.version == "v2" else None,
+            limit=str(page_size) if self.version == "v2" else None,
         )
         uploads_list = list()
         if all_pages:
@@ -713,12 +748,14 @@ class Uploads:
         else:
             x_total_pages = page
         while page <= x_total_pages:
-            headers["page"] = str(page)
-            params["page"] = str(page)
-            response = self.session.get(  # type: ignore
-                f"{self.api}/uploads",  # type: ignore
+            if self.version == "v2":
+                params["page"] = str(page)
+            else:
+                headers["page"] = str(page)
+            response = self.session.get(
+                f"{self.api}/uploads",
                 headers=headers,
-                params=params,  # type: ignore
+                params=params,
             )
             if response.status_code == 200:
                 for upload in response.json():
@@ -751,6 +788,8 @@ class Uploads:
     ):
         """Update an upload information
 
+        ``groupName`` is sent as a header in API v1 and as a query parameter in API v2.
+
         API Endpoint: PATCH /uploads/{id}
 
         :param upload: the Upload to be updated
@@ -766,16 +805,19 @@ class Uploads:
         :raises FossologyApiError: if the REST call failed
         :raises AuthorizationError: if the REST call is not authorized
         """
-        params = dict()
-        headers = dict()
+        params: dict = {}
+        headers: dict[str, str] = {}
         if status:
             params["status"] = status.value
         if assignee:
-            params["assignee"] = assignee.id  # type: ignore
+            params["assignee"] = assignee.id
         if group:
-            headers["groupName"] = group
-        response = self.session.patch(  # type: ignore
-            f"{self.api}/uploads/{upload.id}",  # type: ignore
+            if self.version == "v2":
+                params["groupName"] = group
+            else:
+                headers["groupName"] = group
+        response = self.session.patch(
+            f"{self.api}/uploads/{upload.id}",
             headers=headers,
             params=params,
             data=comment,
@@ -795,6 +837,9 @@ class Uploads:
     def move_upload(self, upload: Upload, folder: Folder, action: str):
         """Copy or move an upload by id
 
+        Parameters ``folderId`` and ``action`` are sent as headers in API v1 and as
+        query parameters in API v2.
+
         API Endpoint: PUT /uploads/{id}
 
         :param upload: the Upload to be copied or moved in another folder
@@ -806,11 +851,10 @@ class Uploads:
         :raises FossologyApiError: if the REST call failed
         :raises AuthorizationError: if the REST call is not authorized
         """
-        params = {"folderId": str(folder.id), "action": action}
-        response = self.session.put(  # type: ignore
-            f"{self.api}/uploads/{upload.id}",  # type: ignore
-            headers=params,
-            params=params,  # type: ignore
+        options = {"folderId": str(folder.id), "action": action}
+        response = self.session.put(
+            f"{self.api}/uploads/{upload.id}",
+            **self._upload_options(options),
         )
 
         if response.status_code == 202:

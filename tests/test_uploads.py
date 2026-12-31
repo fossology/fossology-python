@@ -9,12 +9,14 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
+import requests
 import responses
 
 from fossology import Fossology
 from fossology.enums import AccessLevel, ClearingStatus
 from fossology.exceptions import AuthorizationError, FossologyApiError
 from fossology.obj import Folder, Upload
+from fossology.uploads import Uploads
 
 
 def test_upload_assignee_fields_are_not_wrapped_in_tuples():
@@ -132,9 +134,13 @@ def test_upload_v2(upload_v2: Upload):
     )
 
 
-def test_get_upload_unauthorized(foss: Fossology, upload: Upload):
+@pytest.mark.parametrize("client_fixture", ["foss", "foss_v2"])
+def test_get_upload_unauthorized(
+    request: pytest.FixtureRequest, client_fixture: str, upload: Upload
+):
+    client = request.getfixturevalue(client_fixture)
     with pytest.raises(AuthorizationError) as excinfo:
-        foss.detail_upload(
+        client.detail_upload(
             upload.id,
             group="test",
         )
@@ -156,9 +162,16 @@ def test_get_upload_error(foss: Fossology, foss_server: str):
     assert f"Error while getting details for upload {upload_id}" in str(excinfo.value)
 
 
-def test_upload_nogroup(foss: Fossology, upload_folder: Folder, test_file_path: str):
+@pytest.mark.parametrize("client_fixture", ["foss", "foss_v2"])
+def test_upload_nogroup(
+    request: pytest.FixtureRequest,
+    client_fixture: str,
+    upload_folder: Folder,
+    test_file_path: str,
+):
+    client = request.getfixturevalue(client_fixture)
     with pytest.raises(AuthorizationError) as excinfo:
-        foss.upload_file(
+        client.upload_file(
             upload_folder,
             file=test_file_path,
             description="Test upload from github repository via python lib",
@@ -275,9 +288,13 @@ def test_update_upload(foss: Fossology, upload: Upload):
     assert summary.additional_info["assignee"] == foss.user.id
 
 
-def test_update_upload_with_unknown_group_raises_error(foss: Fossology, upload: Upload):
+@pytest.mark.parametrize("client_fixture", ["foss", "foss_v2"])
+def test_update_upload_with_unknown_group_raises_error(
+    request: pytest.FixtureRequest, client_fixture: str, upload: Upload
+):
+    client = request.getfixturevalue(client_fixture)
     with pytest.raises(AuthorizationError) as excinfo:
-        foss.update_upload(upload, group="test")
+        client.update_upload(upload, group="test")
     assert f"Updating upload {upload.id} is not authorized" in str(excinfo.value)
 
 
@@ -313,11 +330,13 @@ def test_upload_summary_500_error(foss: Fossology, foss_server: str, upload: Upl
         foss.upload_summary(upload)
 
 
+@pytest.mark.parametrize("client_fixture", ["foss", "foss_v2"])
 def test_upload_summary_with_unknown_group_raises_authorization_error(
-    foss: Fossology, upload: Upload
+    request: pytest.FixtureRequest, client_fixture: str, upload: Upload
 ):
+    client = request.getfixturevalue(client_fixture)
     with pytest.raises(AuthorizationError) as excinfo:
-        foss.upload_summary(upload, group="test")
+        client.upload_summary(upload, group="test")
     assert f"Getting summary of upload {upload.id} is not authorized" in str(
         excinfo.value
     )
@@ -650,3 +669,393 @@ def test_download_upload_error(foss_server: str, foss: Fossology, upload: Upload
     with pytest.raises(FossologyApiError) as excinfo:
         foss.download_upload(upload)
     assert f"Unable to download upload {upload.id}" in str(excinfo.value)
+
+
+@pytest.fixture(params=["v1", "v2"])
+def uploads_client(request: pytest.FixtureRequest, foss_server: str):
+    client = Uploads()
+    client.api = f"{foss_server}/api/{request.param}"
+    client.version = request.param
+    with requests.Session() as session:
+        client.session = session
+        yield client
+
+
+@pytest.fixture()
+def sample_folder() -> Folder:
+    return Folder(id=1, name="Software Repository", description="", parent=None)
+
+
+@pytest.fixture()
+def sample_upload(fake_hash: dict) -> Upload:
+    return Upload(
+        folderid=1,
+        foldername="Software Repository",
+        id=7,
+        description="Sample upload",
+        uploadname="sample.tar.gz",
+        uploaddate="2026-12-27",
+        hash=fake_hash,
+    )
+
+
+def _upload_payload(upload_id: int = 7) -> dict:
+    return {
+        "folderId": 1,
+        "folderName": "Software Repository",
+        "id": upload_id,
+        "description": "Sample upload",
+        "uploadName": "sample.tar.gz",
+        "uploadDate": "2026-12-27",
+        "hash": {
+            "sha1": "0" * 40,
+            "md5": "0" * 32,
+            "sha256": "0" * 64,
+            "size": 123,
+        },
+    }
+
+
+def _group_match(version: str, group: str | None) -> list:
+    if version == "v2":
+        return [
+            responses.matchers.query_param_matcher(
+                {"groupName": group} if group else {}
+            )
+        ]
+    match = [responses.matchers.query_param_matcher({})]
+    if group:
+        match.append(responses.matchers.header_matcher({"groupName": group}))
+    return match
+
+
+@responses.activate
+@pytest.mark.parametrize("group", [None, "Research & QA"])
+def test_detail_upload_request(uploads_client: Uploads, group: str | None):
+    upload_id = 7
+    responses.add(
+        responses.GET,
+        f"{uploads_client.api}/uploads/{upload_id}",
+        status=200,
+        json=_upload_payload(upload_id),
+        match=_group_match(uploads_client.version, group),
+    )
+
+    upload = uploads_client.detail_upload(upload_id, group=group)
+
+    assert upload.id == upload_id
+    assert len(responses.calls) == 1
+    if uploads_client.version == "v2":
+        assert "groupName" not in responses.calls[0].request.headers
+
+
+@responses.activate
+@pytest.mark.parametrize("group", [None, "Research & QA"])
+def test_upload_file_multipart_request(
+    uploads_client: Uploads,
+    sample_folder: Folder,
+    tmp_path: Path,
+    group: str | None,
+):
+    dummy_file = tmp_path / "pkg.tar.gz"
+    dummy_file.write_bytes(b"payload")
+
+    post_match = _group_match(uploads_client.version, group)
+    if uploads_client.version != "v2":
+        post_match.append(responses.matchers.header_matcher({"uploadType": "file"}))
+
+    responses.add(
+        responses.POST,
+        f"{uploads_client.api}/uploads",
+        status=201,
+        json={"code": 201, "message": 7},
+        match=post_match,
+    )
+    responses.add(
+        responses.GET,
+        f"{uploads_client.api}/uploads/7",
+        status=200,
+        json=_upload_payload(7),
+        match=_group_match(uploads_client.version, group),
+    )
+
+    upload = uploads_client.upload_file(
+        sample_folder, file=str(dummy_file), group=group
+    )
+
+    assert upload.id == 7
+    assert len(responses.calls) == 2
+    if uploads_client.version == "v2":
+        assert "groupName" not in responses.calls[0].request.headers
+        assert "uploadType" not in responses.calls[0].request.headers
+        assert "groupName" not in responses.calls[1].request.headers
+
+
+@responses.activate
+@pytest.mark.parametrize("group", [None, "Research & QA"])
+def test_upload_file_vcs_request(
+    uploads_client: Uploads,
+    sample_folder: Folder,
+    group: str | None,
+):
+    vcs = {"vcsType": "git", "vcsUrl": "https://example.com/repo.git", "vcsName": "r"}
+    post_match = _group_match(uploads_client.version, group)
+    if uploads_client.version != "v2":
+        post_match.append(responses.matchers.header_matcher({"uploadType": "vcs"}))
+
+    responses.add(
+        responses.POST,
+        f"{uploads_client.api}/uploads",
+        status=201,
+        json={"code": 201, "message": 7},
+        match=post_match,
+    )
+    responses.add(
+        responses.GET,
+        f"{uploads_client.api}/uploads/7",
+        status=200,
+        json=_upload_payload(7),
+        match=_group_match(uploads_client.version, group),
+    )
+
+    upload = uploads_client.upload_file(sample_folder, vcs=vcs, group=group)
+
+    assert upload.id == 7
+    assert len(responses.calls) == 2
+    if uploads_client.version == "v2":
+        assert "groupName" not in responses.calls[0].request.headers
+        assert "uploadType" not in responses.calls[0].request.headers
+
+
+@responses.activate
+@pytest.mark.parametrize("group", [None, "Research & QA"])
+def test_upload_summary_request(
+    uploads_client: Uploads, sample_upload: Upload, group: str | None
+):
+    responses.add(
+        responses.GET,
+        f"{uploads_client.api}/uploads/{sample_upload.id}/summary",
+        status=200,
+        json={
+            "id": sample_upload.id,
+            "uploadName": sample_upload.uploadname,
+            "mainLicense": None,
+            "uniqueLicenses": 0,
+            "totalLicenses": 0,
+            "uniqueConcludedLicenses": 0,
+            "totalConcludedLicenses": 0,
+            "filesToBeCleared": 0,
+            "filesCleared": 0,
+            "clearingStatus": "Open",
+            "copyrightCount": 0,
+        },
+        match=_group_match(uploads_client.version, group),
+    )
+
+    summary = uploads_client.upload_summary(sample_upload, group=group)
+
+    assert summary.id == sample_upload.id
+    assert len(responses.calls) == 1
+    if uploads_client.version == "v2":
+        assert "groupName" not in responses.calls[0].request.headers
+
+
+@responses.activate
+@pytest.mark.parametrize("group", [None, "Research & QA"])
+def test_upload_licenses_request(
+    uploads_client: Uploads, sample_upload: Upload, group: str | None
+):
+    expected_params = {
+        "containers": "False",
+        "license": "True",
+        "copyright": "False",
+        "agent": "nomos",
+    }
+    match = []
+    if uploads_client.version == "v2":
+        if group:
+            expected_params["groupName"] = group
+        match.append(responses.matchers.query_param_matcher(expected_params))
+    else:
+        match.append(responses.matchers.query_param_matcher(expected_params))
+        if group:
+            match.append(responses.matchers.header_matcher({"groupName": group}))
+
+    responses.add(
+        responses.GET,
+        f"{uploads_client.api}/uploads/{sample_upload.id}/licenses",
+        status=200,
+        json=[],
+        match=match,
+    )
+
+    result = uploads_client.upload_licenses(sample_upload, group=group)
+
+    assert result == []
+    assert len(responses.calls) == 1
+    if uploads_client.version == "v2":
+        assert "groupName" not in responses.calls[0].request.headers
+
+
+@responses.activate
+@pytest.mark.parametrize("group", [None, "Research & QA"])
+def test_delete_upload_request(
+    uploads_client: Uploads, sample_upload: Upload, group: str | None
+):
+    responses.add(
+        responses.DELETE,
+        f"{uploads_client.api}/uploads/{sample_upload.id}",
+        status=202,
+        match=_group_match(uploads_client.version, group),
+    )
+
+    uploads_client.delete_upload(sample_upload, group=group)
+
+    assert len(responses.calls) == 1
+    if uploads_client.version == "v2":
+        assert "groupName" not in responses.calls[0].request.headers
+
+
+@responses.activate
+@pytest.mark.parametrize("group", [None, "Research & QA"])
+def test_list_uploads_request(uploads_client: Uploads, group: str | None):
+    if uploads_client.version == "v2":
+        expected_params = {"limit": "25", "page": "2"}
+        if group:
+            expected_params["groupName"] = group
+        match = [responses.matchers.query_param_matcher(expected_params)]
+    else:
+        expected_headers = {"limit": "25", "page": "2"}
+        if group:
+            expected_headers["groupName"] = group
+        match = [
+            responses.matchers.query_param_matcher({}),
+            responses.matchers.header_matcher(expected_headers),
+        ]
+
+    responses.add(
+        responses.GET,
+        f"{uploads_client.api}/uploads",
+        status=200,
+        json=[],
+        headers={"X-TOTAL-PAGES": "2"},
+        match=match,
+    )
+
+    uploads, total_pages = uploads_client.list_uploads(
+        group=group, page_size=25, page=2
+    )
+
+    assert uploads == []
+    assert total_pages == 2
+    assert len(responses.calls) == 1
+    if uploads_client.version == "v2":
+        for hdr in ("limit", "page", "groupName"):
+            assert hdr not in responses.calls[0].request.headers
+
+
+@responses.activate
+@pytest.mark.parametrize("group", [None, "Research & QA"])
+def test_update_upload_request(
+    uploads_client: Uploads, sample_upload: Upload, group: str | None
+):
+    expected_params = {"status": ClearingStatus.INPROGRESS.value}
+    match = []
+    if uploads_client.version == "v2":
+        if group:
+            expected_params["groupName"] = group
+        match.append(responses.matchers.query_param_matcher(expected_params))
+    else:
+        match.append(responses.matchers.query_param_matcher(expected_params))
+        if group:
+            match.append(responses.matchers.header_matcher({"groupName": group}))
+
+    responses.add(
+        responses.PATCH,
+        f"{uploads_client.api}/uploads/{sample_upload.id}",
+        status=202,
+        match=match,
+    )
+
+    uploads_client.update_upload(
+        sample_upload, status=ClearingStatus.INPROGRESS, group=group
+    )
+
+    assert len(responses.calls) == 1
+    if uploads_client.version == "v2":
+        assert "groupName" not in responses.calls[0].request.headers
+
+
+@responses.activate
+def test_move_upload_request(
+    uploads_client: Uploads, sample_upload: Upload, sample_folder: Folder
+):
+    expected = {"folderId": str(sample_folder.id), "action": "move"}
+    if uploads_client.version == "v2":
+        match = [responses.matchers.query_param_matcher(expected)]
+    else:
+        match = [
+            responses.matchers.query_param_matcher({}),
+            responses.matchers.header_matcher(expected),
+        ]
+
+    responses.add(
+        responses.PUT,
+        f"{uploads_client.api}/uploads/{sample_upload.id}",
+        status=202,
+        match=match,
+    )
+
+    uploads_client.move_upload(sample_upload, sample_folder, "move")
+
+    assert len(responses.calls) == 1
+    if uploads_client.version == "v2":
+        for hdr in ("folderId", "action"):
+            assert hdr not in responses.calls[0].request.headers
+
+
+@responses.activate
+@pytest.mark.parametrize(
+    ("status", "exc_cls"),
+    [(403, AuthorizationError), (500, FossologyApiError)],
+)
+def test_uploads_client_http_errors(
+    uploads_client: Uploads,
+    sample_upload: Upload,
+    sample_folder: Folder,
+    tmp_path: Path,
+    status: int,
+    exc_cls: type[Exception],
+):
+    responses.add(responses.GET, f"{uploads_client.api}/uploads/7", status=status)
+    responses.add(responses.POST, f"{uploads_client.api}/uploads", status=status)
+    responses.add(
+        responses.GET, f"{uploads_client.api}/uploads/7/summary", status=status
+    )
+    responses.add(
+        responses.GET, f"{uploads_client.api}/uploads/7/licenses", status=status
+    )
+    responses.add(responses.DELETE, f"{uploads_client.api}/uploads/7", status=status)
+    responses.add(responses.GET, f"{uploads_client.api}/uploads", status=status)
+    responses.add(responses.PATCH, f"{uploads_client.api}/uploads/7", status=status)
+    responses.add(responses.PUT, f"{uploads_client.api}/uploads/7", status=status)
+
+    dummy_file = tmp_path / "pkg.tar.gz"
+    dummy_file.write_bytes(b"payload")
+
+    with pytest.raises(exc_cls):
+        uploads_client.detail_upload(7)
+    with pytest.raises(exc_cls):
+        uploads_client.upload_file(sample_folder, file=str(dummy_file))
+    with pytest.raises(exc_cls):
+        uploads_client.upload_summary(sample_upload)
+    with pytest.raises(exc_cls):
+        uploads_client.upload_licenses(sample_upload)
+    with pytest.raises(exc_cls):
+        uploads_client.delete_upload(sample_upload)
+    with pytest.raises(exc_cls):
+        uploads_client.list_uploads()
+    with pytest.raises(exc_cls):
+        uploads_client.update_upload(sample_upload)
+    with pytest.raises(exc_cls):
+        uploads_client.move_upload(sample_upload, sample_folder, "move")
