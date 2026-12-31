@@ -156,6 +156,9 @@ class Jobs:
     ) -> Job:
         """Schedule jobs for a specific upload
 
+        Parameters ``folderId``, ``uploadId``, and ``groupName`` are sent as
+        headers in API v1 and as query parameters in API v2.
+
         API Endpoint: POST /jobs
 
         Job specifications `spec` are added to the request body,
@@ -207,17 +210,18 @@ class Jobs:
         :rtype: Job
         :raises FossologyApiError: if the REST call failed
         """
-        headers = {
-            "folderId": str(folder.id),
-            "uploadId": str(upload.id),
-            "Content-Type": "application/json",
-        }
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        params: dict[str, str] = {}
+        target = params if self.version == "v2" else headers  # type: ignore
+        target["folderId"] = str(folder.id)
+        target["uploadId"] = str(upload.id)
         if group:
-            headers["groupName"] = group
+            target["groupName"] = group
 
         response = self.session.post(  # type: ignore
             f"{self.api}/jobs",  # type: ignore
             headers=headers,
+            params=params,
             data=json.dumps(spec),  # type: ignore
         )
 
