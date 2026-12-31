@@ -2,6 +2,25 @@
 
 <!-- version list -->
 
+## v4.0.8 (2026-12-31)
+
+### Bug Fixes
+
+- **items**: Send the prev-next selection value instead of the enum name
+  ([#224](https://github.com/fossology/fossology-python/pull/224),
+  [`fa728b5`](https://github.com/fossology/fossology-python/commit/fa728b502253dbd682edd79a0179f040308c5d54))
+
+- **report**: Send report parameters as query params in API v2
+  ([#218](https://github.com/fossology/fossology-python/pull/218),
+  [`2d22644`](https://github.com/fossology/fossology-python/commit/2d226447044df2f6b6b6490e55728e8e99167d9e))
+
+### Testing
+
+- **report**: Reuse upload fixture for v2 report integration tests
+  ([#218](https://github.com/fossology/fossology-python/pull/218),
+  [`2d22644`](https://github.com/fossology/fossology-python/commit/2d226447044df2f6b6b6490e55728e8e99167d9e))
+
+
 ## v4.0.7 (2026-12-30)
 
 ### Bug Fixes

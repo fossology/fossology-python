@@ -22,7 +22,7 @@ project = "fossology"
 copyright = "2021, Siemens AG"
 
 # The full version, including major/minor/patch tags
-release = "4.0.7"
+release = "4.0.8"
 
 
 # -- General configuration ---------------------------------------------------
