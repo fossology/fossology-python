@@ -360,3 +360,31 @@ def test_list_licenses_pagination_request(license_client: LicenseEndpoint):
             assert "limit" not in c.request.headers
             assert "page" not in c.request.headers
             assert "active" not in c.request.headers
+
+
+@responses.activate
+def test_detail_license_group_request(license_client: LicenseEndpoint):
+    group = 7
+    group_parameter = {"groupName": str(group)}
+    if license_client.version == "v2":
+        match = [responses.matchers.query_param_matcher(group_parameter)]
+    else:
+        match = [responses.matchers.header_matcher(group_parameter)]
+
+    responses.add(
+        responses.GET,
+        f"{license_client.api}/license/License-1.0",
+        json={
+            "shortName": "License-1.0",
+            "fullName": "Open source license 1.0",
+            "text": "License text",
+            "url": "https://licenses.org/license1.txt",
+            "risk": 2,
+            "isCandidate": False,
+        },
+        match=match,
+    )
+
+    license = license_client.detail_license("License-1.0", group=group)
+
+    assert license.shortName == "License-1.0"

@@ -117,10 +117,14 @@ class LicenseEndpoint:
         :raises FossologyApiError: if the REST call failed
         """
         headers: dict[str, str] = {}
+        params: dict[str, str] = {}
         if group:
-            headers["groupName"] = str(group)
+            if self.version == "v2":
+                params["groupName"] = str(group)
+            else:
+                headers["groupName"] = str(group)
         response = self.session.get(
-            f"{self.api}/license/{quote(shortname)}", headers=headers
+            f"{self.api}/license/{quote(shortname)}", headers=headers, params=params
         )
         if response.status_code == 200:
             return License.from_json(response.json())
