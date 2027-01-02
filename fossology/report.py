@@ -15,6 +15,7 @@ from tenacity import TryAgain, retry, retry_if_exception_type, stop_after_attemp
 from fossology.enums import ReportFormat
 from fossology.exceptions import AuthorizationError, FossologyApiError
 from fossology.obj import Upload
+from fossology.utils import parse_content_disposition_filename
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
@@ -228,9 +229,9 @@ class Report:
         )
 
         if response.status_code == 200:
-            content = response.headers["Content-Disposition"]
-            report_name_pattern = "(^attachment; filename=)(\"|')?([^\"|';]*)(\"|'$)?"
-            report_name = re.match(report_name_pattern, content).group(3)  # type: ignore
+            report_name = parse_content_disposition_filename(
+                response.headers["Content-Disposition"]
+            )
             return response.content, report_name
 
         elif response.status_code == 403:
