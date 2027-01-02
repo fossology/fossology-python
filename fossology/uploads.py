@@ -546,36 +546,44 @@ class Uploads:
             headers["groupName"] = group
             params["groupName"] = group  # type: ignore
 
-        response = self.session.get(  # type: ignore
-            f"{self.api}/uploads/{upload.id}/licenses",  # type: ignore
-            params=params,
-            headers=headers,  # type: ignore
-        )
+        all_licenses = []
+        page = 1
+        x_total_pages = 1
+        while page <= x_total_pages:
+            params["page"] = page  # type: ignore
+            response = self.session.get(  # type: ignore
+                f"{self.api}/uploads/{upload.id}/licenses",  # type: ignore
+                params=params,
+                headers=headers,  # type: ignore
+            )
 
-        if response.status_code == 200:
-            all_licenses = []
-            scanned_files = response.json()
-            for file_with_findings in scanned_files:
-                file_licenses = UploadLicenses.from_json(file_with_findings)
-                all_licenses.append(file_licenses)
-            return all_licenses
+            if response.status_code == 200:
+                scanned_files = response.json()
+                for file_with_findings in scanned_files:
+                    file_licenses = UploadLicenses.from_json(file_with_findings)
+                    all_licenses.append(file_licenses)
+                x_total_pages = int(response.headers.get("X-TOTAL-PAGES", 1))
+                page += 1
+                continue
+            elif response.status_code == 403:
+                description = (
+                    f"Getting licenses for upload {upload.id} is not authorized"
+                )
+                raise AuthorizationError(description, response)
+            elif response.status_code == 412:
+                description = f"The agent {agent} has not been scheduled for upload {upload.uploadname} (id={upload.id})"
+                raise FossologyApiError(description, response)
+            elif response.status_code == 503:
+                logger.debug(
+                    "The ununpack agent or queried agents have not started yet."
+                )
+                time.sleep(3)
+                raise TryAgain
+            else:
+                description = f"API error while returning license findings for upload {upload.uploadname} (id={upload.id})"
+                raise FossologyApiError(description, response)
 
-        elif response.status_code == 403:
-            description = f"Getting licenses for upload {upload.id} is not authorized"
-            raise AuthorizationError(description, response)
-
-        elif response.status_code == 412:
-            description = f"The agent {agent} has not been scheduled for upload {upload.uploadname} (id={upload.id})"
-            raise FossologyApiError(description, response)
-
-        elif response.status_code == 503:
-            logger.debug("The ununpack agent or queried agents have not started yet.")
-            time.sleep(3)
-            raise TryAgain
-
-        else:
-            description = f"API error while returning license findings for upload {upload.uploadname} (id={upload.id})"
-            raise FossologyApiError(description, response)
+        return all_licenses
 
     @retry(retry=retry_if_exception_type(TryAgain), stop=stop_after_attempt(3))
     def upload_copyrights(
