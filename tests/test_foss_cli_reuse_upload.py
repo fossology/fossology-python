@@ -52,3 +52,36 @@ def test_get_newest_upload_of_file(upload_ids, expected_id):
     else:
         assert result is uploads[expected_id]
         foss.detail_upload.assert_called_once_with(expected_id)
+
+
+def test_reuse_resolves_the_folder_name_to_a_folder():
+    """--folder_name is a name, but list_uploads() needs the Folder object."""
+    from fossology.obj import Folder
+    from fossology.uploads import list_uploads_parameters
+
+    root = Folder(1, "Software Repository", "Root", None)
+    folder = Folder(2, "myfolder", "", 1)
+    uploads = [
+        SimpleNamespace(
+            id=1,
+            uploadname="package.tar.gz",
+            uploaddate="2026-01-02 12:00:00+00",
+        ),
+    ]
+    foss = Mock()
+    foss.rootFolder = root
+    foss.folders = [root, folder]
+
+    def list_uploads(folder=None):
+        # Same lookup the real list_uploads() does before calling the API.
+        list_uploads_parameters(folder=folder)
+        return (uploads, 1)
+
+    foss.list_uploads.side_effect = list_uploads
+    foss.detail_upload.return_value = uploads[0]
+    ctx = click.Context(click.Command("test"), obj={"FOSS": foss})
+
+    result = get_newest_upload_of_file(ctx, "/tmp/package.tar.gz", "myfolder")
+
+    assert result is uploads[0]
+    assert foss.list_uploads.call_args.kwargs["folder"] is folder
