@@ -27,6 +27,7 @@ from fossology.obj import (
     UploadPermGroups,
     User,
 )
+from fossology.utils import parse_content_disposition_filename
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.DEBUG)
@@ -843,11 +844,9 @@ class Uploads:
         response = self.session.get(f"{self.api}/uploads/{upload.id}/download")  # type: ignore
 
         if response.status_code == 200:
-            content = response.headers["Content-Disposition"]
-            upload_filename_pattern: str = (
-                "(^attachment; filename=)(\"|')?([^\"|']*)(\"|'$)?"
+            upload_filename = parse_content_disposition_filename(
+                response.headers["Content-Disposition"]
             )
-            upload_filename = re.match(upload_filename_pattern, content).group(3)  # type: ignore
             return response.content, upload_filename
 
         elif response.status_code == 403:

@@ -650,3 +650,23 @@ def test_download_upload_error(foss_server: str, foss: Fossology, upload: Upload
     with pytest.raises(FossologyApiError) as excinfo:
         foss.download_upload(upload)
     assert f"Unable to download upload {upload.id}" in str(excinfo.value)
+
+
+@responses.activate
+def test_download_upload_filename_with_extended_parameter(
+    foss_server: str, foss: Fossology, upload: Upload
+):
+    filename = "CLIXML_cifs-utils_2%3A6.14-1ubuntu0.3-ubuntu-combined.tar.bz2.xml"
+    responses.add(
+        responses.GET,
+        f"{foss_server}/api/v1/uploads/{upload.id}/download",
+        body=b"upload-bytes",
+        headers={
+            "Content-Disposition": (
+                f"attachment; filename={filename}; filename*=UTF-8''{filename}"
+            )
+        },
+    )
+    content, upload_name = foss.download_upload(upload)
+    assert content == b"upload-bytes"
+    assert upload_name == filename
